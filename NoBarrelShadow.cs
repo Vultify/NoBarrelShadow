@@ -110,6 +110,10 @@ namespace NoBarrelShadow
                     new ConfigDescription(
                         $"Multiplier applied to {displayName}'s light intensity (1.0 = default, unchanged)",
                         new AcceptableValueRange<float>(0.1f, 5.0f)));
+
+                // so dragging a slider shows up on the beam immediately
+                RangeMultipliers[id].SettingChanged += (_, __) => LightRangeHelper.ReapplyAll();
+                IntensityMultipliers[id].SettingChanged += (_, __) => LightRangeHelper.ReapplyAll();
             }
             catch (System.Exception ex)
             {
@@ -443,6 +447,7 @@ namespace NoBarrelShadow
             if (isYourPlayer)
             {
                 ShadowHelper.DisableShadows(__instance);
+                LightRangeHelper.Track(__instance);
                 LightRangeHelper.ApplyMultipliers(__instance);
                 NoBarrelShadowPlugin.DebugLog("Shadows disabled and range/intensity applied for player flashlight.");
             }
@@ -482,6 +487,32 @@ namespace NoBarrelShadow
         // always multiply off the true original, never compound
         private static readonly Dictionary<int, float> BaseRange = new Dictionary<int, float>();
         private static readonly Dictionary<int, float> BaseIntensity = new Dictionary<int, float>();
+
+        // The game only calls UpdateBeams when a light's state changes, so without this a slider
+        // does nothing until you toggle the light off and on. Keep the live controllers so a
+        // config change can re-apply straight away.
+        private static readonly List<TacticalComboVisualController> Live =
+            new List<TacticalComboVisualController>();
+
+        public static void Track(TacticalComboVisualController instance)
+        {
+            if (instance == null) return;
+
+            Live.RemoveAll(c => c == null);
+            if (!Live.Contains(instance))
+            {
+                Live.Add(instance);
+            }
+        }
+
+        public static void ReapplyAll()
+        {
+            Live.RemoveAll(c => c == null);
+            foreach (var instance in Live)
+            {
+                ApplyMultipliers(instance);
+            }
+        }
 
         public static void ApplyMultipliers(TacticalComboVisualController instance)
         {

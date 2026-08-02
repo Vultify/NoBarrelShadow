@@ -5,6 +5,8 @@ All notable changes to NoBarrelShadow are documented here. Format follows [Keep 
 ## [Unreleased]
 
 ## [2.0.0] - 2026-08-01
+### Added
+- Range and intensity sliders now take effect as you drag them. Previously the new value sat unused until the light happened to be toggled off and on, which made tuning them guesswork.
 ### Changed
 - Now targets SPT 4.1.0 — requires SPT 4.1.x and will not load on 4.0.x
 - Rebuilt against the deobfuscated 4.1 client assemblies
