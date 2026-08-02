@@ -4,6 +4,11 @@ All notable changes to NoBarrelShadow are documented here. Format follows [Keep 
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-08-01
+### Changed
+- Now targets SPT 4.1.0 — requires SPT 4.1.x and will not load on 4.0.x
+- Rebuilt against the deobfuscated 4.1 client assemblies
+
 ## [1.1.0] - 2026-07-06
 ### Added
 - Per-light F12 sliders — fine-tune range and intensity of every flashlight individually

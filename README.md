@@ -23,6 +23,6 @@ Call it from your plugin's `Awake()` — load order doesn't matter.
 
 ## Install
 
-Release zip into the SPT root folder. SPT 4.0.x / BepInEx 5.x.
+Release zip into the SPT root folder. SPT 4.1.x / BepInEx 5.x.
 
 Something broken? [Issues](../../issues) or the mod page comments. [CHANGELOG.md](CHANGELOG.md) for history.

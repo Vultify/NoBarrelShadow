@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace NoBarrelShadow
 {
-    [BepInPlugin("com.vultify.nobarrelshadow", "No Barrel Shadow", "1.1.0")]
+    [BepInPlugin("com.vultify.nobarrelshadow", "No Barrel Shadow", "2.0.0")]
     public class NoBarrelShadowPlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -165,9 +165,9 @@ namespace NoBarrelShadow
 
         private void Update()
         {
-            if (!Singleton<ItemFactoryClass>.Instantiated) return;
+            if (!Singleton<ItemFactory>.Instantiated) return;
 
-            int currentCount = Singleton<ItemFactoryClass>.Instance.ItemTemplates.Count;
+            int currentCount = Singleton<ItemFactory>.Instance.ItemTemplates.Count;
             if (currentCount != _lastCataloguedCount)
             {
                 _lastCataloguedCount = currentCount;
@@ -184,7 +184,7 @@ namespace NoBarrelShadow
 
         private void TryLearnUnknownNames()
         {
-            var templates = Singleton<ItemFactoryClass>.Instance.ItemTemplates;
+            var templates = Singleton<ItemFactory>.Instance.ItemTemplates;
             var unknown = new List<(string Id, string Codename, string ShortName)>();
 
             foreach (var kvp in templates)
@@ -285,7 +285,7 @@ namespace NoBarrelShadow
 
         private void CatalogueLights()
         {
-            var templates = Singleton<ItemFactoryClass>.Instance.ItemTemplates;
+            var templates = Singleton<ItemFactory>.Instance.ItemTemplates;
             int found = 0;
             var usedKeys = new HashSet<string>();
 
@@ -455,7 +455,7 @@ namespace NoBarrelShadow
 
     public static class ShadowHelper
     {
-        private static readonly FieldInfo LightsField = AccessTools.Field(typeof(TacticalComboVisualController), "light_0");
+        private static readonly FieldInfo LightsField = AccessTools.Field(typeof(TacticalComboVisualController), "_lights");
 
         public static void DisableShadows(TacticalComboVisualController instance)
         {
@@ -477,7 +477,7 @@ namespace NoBarrelShadow
 
     public static class LightRangeHelper
     {
-        private static readonly FieldInfo LightsField = AccessTools.Field(typeof(TacticalComboVisualController), "light_0");
+        private static readonly FieldInfo LightsField = AccessTools.Field(typeof(TacticalComboVisualController), "_lights");
 
         // always multiply off the true original, never compound
         private static readonly Dictionary<int, float> BaseRange = new Dictionary<int, float>();

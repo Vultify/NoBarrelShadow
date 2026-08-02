@@ -5,7 +5,7 @@
     <AssemblyName>NoBarrelShadow</AssemblyName>
     <RootNamespace>NoBarrelShadow</RootNamespace>
     <LangVersion>latest</LangVersion>
-    <Version>1.1.0</Version>
+    <Version>2.0.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
