@@ -3,6 +3,11 @@
 All notable changes to NoBarrelShadow are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Lights whose name contains brackets now get their sliders. BepInEx will not accept `[` or `]` in a
+  config key, so any light from a content pack — every WTT ContentBackport light is named
+  `[WTT ContentBackport] (...)` — was skipped with a warning and had no range or intensity control at
+  all. The name is cleaned for the key only and still reads in full in the setting's description.
 
 ## [2.0.0] - 2026-08-01
 ### Added

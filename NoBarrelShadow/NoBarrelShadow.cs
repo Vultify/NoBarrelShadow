@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Text;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -88,6 +90,42 @@ namespace NoBarrelShadow
             Log.LogInfo("No Barrel Shadow loaded — flashlight shadows disabled.");
         }
 
+        // BepInEx throws on = newline tab \ " ' [ ] in a section or key name. Items from content
+        // packs routinely carry brackets — "[WTT ContentBackport] (flashlight Surefire M600 Ultra
+        // Scout)" — so the name a light is shown under cannot go into a key untouched, and those
+        // lights ended up with no slider at all.
+        private static readonly char[] ForbiddenInConfigKeys =
+            { '=', '\n', '\t', '\\', '"', '\'', '[', ']' };
+
+        private static readonly HashSet<string> UsedConfigKeys = new HashSet<string>();
+
+        private static string ConfigKeyFor(string displayName, string id)
+        {
+            var cleaned = new StringBuilder(displayName.Length);
+
+            foreach (var c in displayName)
+            {
+                if (Array.IndexOf(ForbiddenInConfigKeys, c) >= 0) continue;
+
+                // dropping a bracket leaves the space that was beside it
+                if (c == ' ' && cleaned.Length > 0 && cleaned[cleaned.Length - 1] == ' ') continue;
+
+                cleaned.Append(c);
+            }
+
+            var key = cleaned.ToString().Trim();
+            if (key.Length == 0) key = id;
+
+            // two names differing only in stripped characters would otherwise share one slider
+            if (!UsedConfigKeys.Add(key))
+            {
+                key = $"{key} ({id.Substring(Math.Max(0, id.Length - 6))})";
+                UsedConfigKeys.Add(key);
+            }
+
+            return key;
+        }
+
         // shared by the catalog pass and API registrations
         internal static void RegisterLightConfig(string id, string displayName)
         {
@@ -95,9 +133,11 @@ namespace NoBarrelShadow
 
             try
             {
+                var key = ConfigKeyFor(displayName, id);
+
                 RangeMultipliers[id] = PluginConfig.Bind(
                     "2. Range Multipliers",
-                    $"{displayName} — Range",
+                    $"{key} — Range",
                     1.0f,
                     new ConfigDescription(
                         $"Multiplier applied to {displayName}'s light range (1.0 = default, unchanged)",
@@ -105,7 +145,7 @@ namespace NoBarrelShadow
 
                 IntensityMultipliers[id] = PluginConfig.Bind(
                     "3. Intensity Multipliers",
-                    $"{displayName} — Intensity",
+                    $"{key} — Intensity",
                     1.0f,
                     new ConfigDescription(
                         $"Multiplier applied to {displayName}'s light intensity (1.0 = default, unchanged)",
