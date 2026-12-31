@@ -4,6 +4,15 @@ All notable changes to NoBarrelShadow are documented here. Format follows [Keep 
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-30
+### Changed
+- Ported the client plugin to SPT 5.0.1, .NET 10 and BepInEx 6 IL2CPP. SPT 4.x requires an older release.
+- Added the vanilla M600U label and excluded the laser/IR-only NGAL from flashlight sliders.
+
+### Fixed
+- Apply shadow removal to non-player lights, including the separate observed-player beam update. Keep range and intensity adjustments local to the player.
+- Track lights at initialization so slider changes can take effect before the first toggle.
+
 ## [2.0.1] - 2026-08-25
 ### Fixed
 - Lights whose name contains brackets now get their sliders. BepInEx will not accept `[` or `]` in a

@@ -3,22 +3,26 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
 using Comfort.Common;
 using EFT;
-using EFT.InventoryLogic;
+using EFT.NextObservedPlayer;
 using HarmonyLib;
-using Newtonsoft.Json;
+using Il2CppInterop.Runtime.Injection;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace NoBarrelShadow
 {
-    [BepInPlugin("com.vultify.nobarrelshadow", "No Barrel Shadow", "2.0.1")]
-    public class NoBarrelShadowPlugin : BaseUnityPlugin
+    [BepInPlugin("com.vultify.nobarrelshadow", "No Barrel Shadow", "3.0.0")]
+    [BepInDependency("com.sptushonka.core", "5.0.1")]
+    public class NoBarrelShadowPlugin : BasePlugin
     {
-        internal static ManualLogSource Log;
+        internal static ManualLogSource PluginLog;
         public static ConfigEntry<bool> DebugLogging;
 
         // every flashlight-type attachment falls under one of these three parents
@@ -33,6 +37,7 @@ namespace NoBarrelShadow
             "la5",       // LA-5B, internally "insight_la5" not "la5b"
             "dbal",      // DBAL series minus the DBAL-PL, handled below
             "perst",     // Perst-3
+            "ngal",      // L3Harris NGAL, visible laser and IR only
             "mawl",      // MAWL-C1+
             "ls321",     // Holosun LS321
             "dlp",       // TT DLP, laser only
@@ -55,7 +60,7 @@ namespace NoBarrelShadow
         }
 
         // content mods add items late, recheck when the count changes
-        private int _lastCataloguedCount = -1;
+        private static int _lastCataloguedCount = -1;
 
         internal static readonly Dictionary<string, ConfigEntry<float>> RangeMultipliers = new Dictionary<string, ConfigEntry<float>>();
         internal static readonly Dictionary<string, ConfigEntry<float>> IntensityMultipliers = new Dictionary<string, ConfigEntry<float>>();
@@ -66,14 +71,14 @@ namespace NoBarrelShadow
         // learned in-raid where locale actually works, saved so each name is learned once ever
         private static Dictionary<string, string> _learnedNames;
         private static readonly string LearnedNamesFileName = "light_names_learned.json";
-        private bool _hasAttemptedLearning;
+        private static bool _hasAttemptedLearning;
 
         // NoBarrelShadowAPI registrations, any plugin load order
         internal static ConfigFile PluginConfig;
 
-        private void Awake()
+        public override void Load()
         {
-            Log = Logger;
+            PluginLog = Log;
             PluginConfig = Config;
 
             DebugLogging = Config.Bind(
@@ -85,9 +90,11 @@ namespace NoBarrelShadow
             LoadKnownNames();
             LoadLearnedNames();
 
-            new Harmony("com.vultify.nobarrelshadow").PatchAll(Assembly.GetExecutingAssembly());
+            new PatchManager(this, true).EnablePatches();
             NoBarrelShadowAPI.FlushPending();
-            Log.LogInfo("No Barrel Shadow loaded — flashlight shadows disabled.");
+            ClassInjector.RegisterTypeInIl2Cpp<LightCatalogue>();
+            AddComponent<LightCatalogue>();
+            PluginLog.LogInfo("No Barrel Shadow loaded — flashlight shadows disabled.");
         }
 
         // BepInEx throws on = newline tab \ " ' [ ] in a section or key name. Items from content
@@ -157,7 +164,7 @@ namespace NoBarrelShadow
             }
             catch (System.Exception ex)
             {
-                Log.LogWarning($"[NBS] Failed to bind config for '{displayName}' (id={id}): {ex.Message}");
+                PluginLog.LogWarning($"[NBS] Failed to bind config for '{displayName}' (id={id}): {ex.Message}");
             }
         }
 
@@ -172,19 +179,19 @@ namespace NoBarrelShadow
                 if (File.Exists(path))
                 {
                     string json = File.ReadAllText(path);
-                    _knownNames = JsonConvert.DeserializeObject<Dictionary<string, string>>(json) ?? new Dictionary<string, string>();
-                    Log.LogInfo($"[NBS] Loaded {_knownNames.Count} known light name(s) from light_names.json");
+                    _knownNames = JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new Dictionary<string, string>();
+                    PluginLog.LogInfo($"[NBS] Loaded {_knownNames.Count} known light name(s) from light_names.json");
                 }
                 else
                 {
                     _knownNames = new Dictionary<string, string>();
-                    Log.LogWarning("[NBS] light_names.json not found — falling back to codename cleanup for all lights.");
+                    PluginLog.LogWarning("[NBS] light_names.json not found — falling back to codename cleanup for all lights.");
                 }
             }
             catch (System.Exception ex)
             {
                 _knownNames = new Dictionary<string, string>();
-                Log.LogWarning($"[NBS] Failed to load light_names.json: {ex.Message}");
+                PluginLog.LogWarning($"[NBS] Failed to load light_names.json: {ex.Message}");
             }
         }
 
@@ -194,28 +201,33 @@ namespace NoBarrelShadow
             {
                 string path = Path.Combine(ModDirectory, LearnedNamesFileName);
                 _learnedNames = File.Exists(path)
-                    ? (JsonConvert.DeserializeObject<Dictionary<string, string>>(File.ReadAllText(path)) ?? new Dictionary<string, string>())
+                    ? (JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path)) ?? new Dictionary<string, string>())
                     : new Dictionary<string, string>();
 
                 if (_learnedNames.Count > 0)
-                    Log.LogInfo($"[NBS] Loaded {_learnedNames.Count} previously learned light name(s).");
+                    PluginLog.LogInfo($"[NBS] Loaded {_learnedNames.Count} previously learned light name(s).");
             }
             catch (System.Exception ex)
             {
                 _learnedNames = new Dictionary<string, string>();
-                Log.LogWarning($"[NBS] Failed to load {LearnedNamesFileName}: {ex.Message}");
+                PluginLog.LogWarning($"[NBS] Failed to load {LearnedNamesFileName}: {ex.Message}");
             }
         }
 
-        private void Update()
+        internal static void UpdateCatalogue()
         {
             if (!Singleton<ItemFactory>.Instantiated) return;
 
-            int currentCount = Singleton<ItemFactory>.Instance.ItemTemplates.Count;
+            var templates = Singleton<ItemFactory>.Instance?.ItemTemplates;
+            if (templates == null) return;
+
+            int currentCount = templates.Count;
             if (currentCount != _lastCataloguedCount)
             {
-                _lastCataloguedCount = currentCount;
                 CatalogueLights();
+                _lastCataloguedCount = currentCount;
+                _hasAttemptedLearning = false;
+                LightRangeHelper.ReapplyAll();
             }
 
             // locale lookups only resolve in-raid, earlier attempts echo raw keys
@@ -226,7 +238,7 @@ namespace NoBarrelShadow
             }
         }
 
-        private void TryLearnUnknownNames()
+        private static void TryLearnUnknownNames()
         {
             var templates = Singleton<ItemFactory>.Instance.ItemTemplates;
             var unknown = new List<(string Id, string Codename, string ShortName)>();
@@ -286,7 +298,7 @@ namespace NoBarrelShadow
                 }
 
                 _learnedNames[u.Id] = finalName;
-                Log.LogInfo($"[NBS] Learned name for '{u.Codename}': {finalName}");
+                PluginLog.LogInfo($"[NBS] Learned name for '{u.Codename}': {finalName}");
                 learned++;
             }
 
@@ -295,12 +307,12 @@ namespace NoBarrelShadow
                 try
                 {
                     string path = Path.Combine(ModDirectory, LearnedNamesFileName);
-                    File.WriteAllText(path, JsonConvert.SerializeObject(_learnedNames, Formatting.Indented));
-                    Log.LogInfo($"[NBS] Saved {learned} newly learned light name(s) to {LearnedNamesFileName} — they'll be used starting next launch.");
+                    File.WriteAllText(path, JsonSerializer.Serialize(_learnedNames, new JsonSerializerOptions { WriteIndented = true }));
+                    PluginLog.LogInfo($"[NBS] Saved {learned} newly learned light name(s) to {LearnedNamesFileName} — they'll be used starting next launch.");
                 }
                 catch (System.Exception ex)
                 {
-                    Log.LogWarning($"[NBS] Failed to save {LearnedNamesFileName}: {ex.Message}");
+                    PluginLog.LogWarning($"[NBS] Failed to save {LearnedNamesFileName}: {ex.Message}");
                 }
             }
         }
@@ -327,7 +339,7 @@ namespace NoBarrelShadow
             return null;
         }
 
-        private void CatalogueLights()
+        private static void CatalogueLights()
         {
             var templates = Singleton<ItemFactory>.Instance.ItemTemplates;
             int found = 0;
@@ -336,14 +348,6 @@ namespace NoBarrelShadow
             foreach (var kvp in templates)
             {
                 var template = kvp.Value;
-
-                // diagnostic, the m600 once hid under an unexpected parent category
-                if (!string.IsNullOrEmpty(template._name)
-                    && template._name.ToLowerInvariant().Contains("m600"))
-                {
-                    NoBarrelShadowPlugin.DebugLog(
-                        $"Non-matching candidate check: name={template._name}, id={template.StringId}, parent={template.ParentId?.ToString() ?? "null"}");
-                }
 
                 if (!template.ParentId.HasValue) continue;
 
@@ -374,7 +378,7 @@ namespace NoBarrelShadow
 
                 if (!usedKeys.Add(id))
                 {
-                    Log.LogWarning($"[NBS] Skipped a flashlight item — duplicate item id '{id}'.");
+                    PluginLog.LogWarning($"[NBS] Skipped a flashlight item — duplicate item id '{id}'.");
                     continue;
                 }
 
@@ -382,7 +386,7 @@ namespace NoBarrelShadow
                 found++;
             }
 
-            Log.LogInfo($"[NBS] Catalogued {found} flashlight-type item(s) for range/intensity adjustment.");
+            PluginLog.LogInfo($"[NBS] Catalogued {found} flashlight-type item(s) for range/intensity adjustment.");
         }
 
         private static readonly string[] CodenamePrefixes =
@@ -428,11 +432,11 @@ namespace NoBarrelShadow
         {
             // Info not Debug, the default BepInEx filter drops Debug from disk
             if (DebugLogging.Value)
-                Log.LogInfo($"[NBS Debug] {message}");
+                PluginLog.LogInfo($"[NBS Debug] {message}");
         }
     }
 
-    // other mods register their lights here with their own display name, call from Awake, any load order
+    // other mods register their lights here with their own display name, call from Load, any load order
     public static class NoBarrelShadowAPI
     {
         private static readonly List<(string Id, string DisplayName)> Pending = new List<(string, string)>();
@@ -458,75 +462,70 @@ namespace NoBarrelShadow
         }
     }
 
-    [HarmonyPatch(typeof(TacticalComboVisualController), nameof(TacticalComboVisualController.Init))]
-    public static class DisableFlashlightShadowsInitPatch
+    // BasePlugin has no Unity callbacks. Poll on the main thread for late item registrations.
+    public sealed class LightCatalogue(IntPtr pointer) : MonoBehaviour(pointer)
     {
-        [HarmonyPostfix]
+        private float _nextCheck;
+
+        public void Update()
+        {
+            float now = Time.unscaledTime;
+            if (now < _nextCheck) return;
+            _nextCheck = now + 1f;
+            LightRangeHelper.PruneDestroyed();
+            NoBarrelShadowPlugin.UpdateCatalogue();
+        }
+    }
+
+    public sealed class DisableFlashlightShadowsInitPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(TacticalComboVisualController), nameof(TacticalComboVisualController.Init));
+
+        [PatchPostfix]
         public static void Postfix(TacticalComboVisualController __instance)
         {
             var player = __instance.GetComponentInParent<Player>();
-            NoBarrelShadowPlugin.DebugLog($"Init called — player={player?.name ?? "none"}, isYourPlayer={player?.IsYourPlayer}");
-
-            if (player != null && player.IsYourPlayer)
-            {
-                ShadowHelper.DisableShadows(__instance);
-                LightRangeHelper.ApplyMultipliers(__instance);
-                NoBarrelShadowPlugin.DebugLog("Shadows disabled and range/intensity applied on Init for player flashlight.");
-            }
+            LightRangeHelper.Refresh(__instance, player != null && player.IsYourPlayer);
         }
     }
 
-    [HarmonyPatch(typeof(TacticalComboVisualController), nameof(TacticalComboVisualController.UpdateBeams))]
-    public static class DisableFlashlightShadowsPatch
+    public sealed class DisableFlashlightShadowsPatch : ModulePatch
     {
-        [HarmonyPostfix]
-        public static void Postfix(TacticalComboVisualController __instance, bool isYourPlayer)
-        {
-            NoBarrelShadowPlugin.DebugLog($"UpdateBeams called — isYourPlayer={isYourPlayer}, instance={__instance?.name ?? "null"}");
+        protected override MethodBase GetTargetMethod() =>
+#pragma warning disable SPT0002 // ObservedFlashlightShadowsPatch handles the inlined caller below.
+            AccessTools.Method(typeof(TacticalComboVisualController), nameof(TacticalComboVisualController.UpdateBeams));
+#pragma warning restore SPT0002
 
-            if (isYourPlayer)
-            {
-                ShadowHelper.DisableShadows(__instance);
-                LightRangeHelper.Track(__instance);
-                LightRangeHelper.ApplyMultipliers(__instance);
-                NoBarrelShadowPlugin.DebugLog("Shadows disabled and range/intensity applied for player flashlight.");
-            }
-            else
-            {
-                NoBarrelShadowPlugin.DebugLog("Skipped — not player's weapon.");
-            }
+        [PatchPostfix]
+        public static void Postfix(TacticalComboVisualController __instance, bool __0)
+        {
+            LightRangeHelper.Refresh(__instance, __0);
         }
     }
 
-    public static class ShadowHelper
+    // This caller inlines TacticalComboVisualController.UpdateBeams in build 48982.
+    public sealed class ObservedFlashlightShadowsPatch : ModulePatch
     {
-        private static readonly FieldInfo LightsField = AccessTools.Field(typeof(TacticalComboVisualController), "_lights");
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(ObservedPlayerFirearmHandsController), nameof(ObservedPlayerFirearmHandsController.UpdateBeams));
 
-        public static void DisableShadows(TacticalComboVisualController instance)
+        [PatchPostfix]
+        public static void Postfix(ObservedPlayerFirearmHandsController __instance)
         {
-            if (LightsField == null) return;
-
-            var lights = LightsField.GetValue(instance) as Light[];
-            if (lights == null) return;
-
-            foreach (var light in lights)
+            var controllers = __instance._tacticalComboVisualControllers;
+            if (controllers == null) return;
+            foreach (var controller in controllers)
             {
-                if (light != null && light.shadows != LightShadows.None)
-                {
-                    NoBarrelShadowPlugin.DebugLog($"Disabling shadows on light '{light.name}' (was {light.shadows})");
-                    light.shadows = LightShadows.None;
-                }
+                if (controller != null) LightRangeHelper.Refresh(controller, false);
             }
         }
     }
 
     public static class LightRangeHelper
     {
-        private static readonly FieldInfo LightsField = AccessTools.Field(typeof(TacticalComboVisualController), "_lights");
-
         // always multiply off the true original, never compound
-        private static readonly Dictionary<int, float> BaseRange = new Dictionary<int, float>();
-        private static readonly Dictionary<int, float> BaseIntensity = new Dictionary<int, float>();
+        private static readonly Dictionary<int, (Light Light, float Range, float Intensity)> BaseValues = new();
 
         // The game only calls UpdateBeams when a light's state changes, so without this a slider
         // does nothing until you toggle the light off and on. Keep the live controllers so a
@@ -534,15 +533,23 @@ namespace NoBarrelShadow
         private static readonly List<TacticalComboVisualController> Live =
             new List<TacticalComboVisualController>();
 
-        public static void Track(TacticalComboVisualController instance)
+        internal static void PruneDestroyed()
         {
-            if (instance == null) return;
-
             Live.RemoveAll(c => c == null);
-            if (!Live.Contains(instance))
+            foreach (var entry in BaseValues)
             {
-                Live.Add(instance);
+                if (entry.Value.Light == null) BaseValues.Remove(entry.Key);
             }
+        }
+
+        internal static void Refresh(TacticalComboVisualController instance, bool isYourPlayer)
+        {
+            if (!isYourPlayer)
+                Live.Remove(instance);
+            else if (!Live.Contains(instance))
+                Live.Add(instance);
+
+            ApplyMultipliers(instance, isYourPlayer);
         }
 
         public static void ReapplyAll()
@@ -550,46 +557,44 @@ namespace NoBarrelShadow
             Live.RemoveAll(c => c == null);
             foreach (var instance in Live)
             {
-                ApplyMultipliers(instance);
+                ApplyMultipliers(instance, true);
             }
         }
 
-        public static void ApplyMultipliers(TacticalComboVisualController instance)
+        private static void ApplyMultipliers(TacticalComboVisualController instance, bool isYourPlayer)
         {
-            if (LightsField == null) return;
-
-            var itemId = instance.LightMod?.Item?.StringTemplateId;
-            if (string.IsNullOrEmpty(itemId)) return;
-
-            bool hasRange = NoBarrelShadowPlugin.RangeMultipliers.TryGetValue(itemId, out var rangeEntry);
-            bool hasIntensity = NoBarrelShadowPlugin.IntensityMultipliers.TryGetValue(itemId, out var intensityEntry);
-            if (!hasRange && !hasIntensity) return;
-
-            var lights = LightsField.GetValue(instance) as Light[];
+            var lights = instance._lights;
             if (lights == null) return;
+
+            string itemId = isYourPlayer ? instance.LightMod?.Item?.StringTemplateId : null;
+            ConfigEntry<float> range = null, intensity = null;
+            if (!string.IsNullOrEmpty(itemId))
+            {
+                NoBarrelShadowPlugin.RangeMultipliers.TryGetValue(itemId, out range);
+                NoBarrelShadowPlugin.IntensityMultipliers.TryGetValue(itemId, out intensity);
+            }
 
             foreach (var light in lights)
             {
                 if (light == null) continue;
+                if (light.shadows != LightShadows.None)
+                {
+                    NoBarrelShadowPlugin.DebugLog($"Disabling shadows on {light.name}, local player={isYourPlayer}");
+                    light.shadows = LightShadows.None;
+                }
+
+                // Restore the original beam when the player drops the weapon.
                 int id = light.GetInstanceID();
-
-                if (!BaseRange.TryGetValue(id, out var baseRange))
+                if (!BaseValues.TryGetValue(id, out var original) || original.Light == null)
                 {
-                    baseRange = light.range;
-                    BaseRange[id] = baseRange;
+                    if (range == null && intensity == null) continue;
+                    original = (light, light.range, light.intensity);
+                    BaseValues[id] = original;
                 }
 
-                if (!BaseIntensity.TryGetValue(id, out var baseIntensity))
-                {
-                    baseIntensity = light.intensity;
-                    BaseIntensity[id] = baseIntensity;
-                }
-
-                if (hasRange)
-                    light.range = baseRange * rangeEntry.Value;
-
-                if (hasIntensity)
-                    light.intensity = baseIntensity * intensityEntry.Value;
+                light.range = original.Range * (range?.Value ?? 1f);
+                light.intensity = original.Intensity * (intensity?.Value ?? 1f);
+                if (!isYourPlayer) BaseValues.Remove(id);
             }
         }
     }

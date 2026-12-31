@@ -1,49 +1,26 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
-    <AssemblyName>NoBarrelShadow</AssemblyName>
+    <TargetFramework>net10.0</TargetFramework>
     <Authors>Vultify</Authors>
-    <RootNamespace>NoBarrelShadow</RootNamespace>
-    <LangVersion>latest</LangVersion>
-    <Version>2.0.1</Version>
+    <Version>3.0.0</Version>
   </PropertyGroup>
 
+  <!-- SPT 5.0.1 provides these assemblies at runtime. -->
   <ItemGroup>
-    <Reference Include="BepInEx">
-      <HintPath>$(SPT_PATH)\BepInEx\core\BepInEx.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="0Harmony">
-      <HintPath>$(SPT_PATH)\BepInEx\core\0Harmony.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Assembly-CSharp">
-      <HintPath>$(SPT_PATH)\EscapeFromTarkov_Data\Managed\Assembly-CSharp.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine">
-      <HintPath>$(SPT_PATH)\EscapeFromTarkov_Data\Managed\UnityEngine.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.CoreModule">
-      <HintPath>$(SPT_PATH)\EscapeFromTarkov_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Comfort">
-      <HintPath>$(SPT_PATH)\EscapeFromTarkov_Data\Managed\Comfort.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Newtonsoft.Json">
-      <HintPath>$(SPT_PATH)\EscapeFromTarkov_Data\Managed\Newtonsoft.Json.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.106" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="EscapeFromTushonka.GameLibs" Version="1.3.5.1-48982.8" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="SPTushonka.Modules" Version="5.0.1" IncludeAssets="compile" PrivateAssets="all" />
+    <None Update="light_names.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <ItemGroup>
-    <None Include="light_names.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-  </ItemGroup>
-
+  <Target Name="PackageMod" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <PackageRoot>$(IntermediateOutputPath)package</PackageRoot>
+    </PropertyGroup>
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)light_names.json"
+          DestinationFolder="$(PackageRoot)/BepInEx/plugins/NoBarrelShadow" />
+    <ZipDirectory SourceDirectory="$(PackageRoot)"
+                  DestinationFile="$(TargetDir)../NoBarrelShadow-$(Version)-SPT-5.0.1.zip"
+                  Overwrite="true" />
+  </Target>
 </Project>
