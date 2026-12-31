@@ -23,7 +23,7 @@ Call it from your plugin's `Awake()` — load order doesn't matter.
 
 ## Install
 
-Version 3.0.0 targets **SPT 5.0.1** with its bundled BepInEx 6 IL2CPP loader. Use the 2.x releases for SPT 4.1.x.
+Version 3.0.0 accepts **SPT 5.0.x** with its bundled BepInEx 6 IL2CPP loader. It was built against SPT 5.0.1. Use the 2.x releases for SPT 4.1.x.
 
 1. Close the game and remove any older copy of NoBarrelShadow.dll.
 2. Extract the release ZIP into the SPT root, alongside EscapeFromTarkov.exe. Keep NoBarrelShadow.dll and light_names.json together in `BepInEx/plugins/NoBarrelShadow/`.

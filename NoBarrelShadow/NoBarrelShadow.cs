@@ -19,7 +19,7 @@ using UnityEngine;
 namespace NoBarrelShadow
 {
     [BepInPlugin("com.vultify.nobarrelshadow", "No Barrel Shadow", "3.0.0")]
-    [BepInDependency("com.sptushonka.core", "5.0.1")]
+    [BepInDependency("com.sptushonka.core", "~5.0.0")]
     public class NoBarrelShadowPlugin : BasePlugin
     {
         internal static ManualLogSource PluginLog;

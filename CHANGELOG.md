@@ -6,6 +6,7 @@ All notable changes to NoBarrelShadow are documented here. Format follows [Keep 
 
 ## [3.0.0] - 2026-12-30
 ### Changed
+- The plugin now accepts SPT 5.0.x patch releases through the `~5.0.0` dependency range.
 - Ported the client plugin to SPT 5.0.1, .NET 10 and BepInEx 6 IL2CPP. SPT 4.x requires an older release.
 - Added the vanilla M600U label and excluded the laser/IR-only NGAL from flashlight sliders.
 
